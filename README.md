@@ -9,7 +9,7 @@ Mesa de ayuda para varias empresas en una sola instalación, con los datos de ca
 ## Qué hace
 
 - **Aislamiento por empresa en la base de datos.** SQL Server decide qué filas existen para cada consulta. Si a una consulta se le olvida el `WHERE`, igual devuelve solo los datos de su empresa.
-- **Cuatro permisos.** Administración, atención (ve todas las solicitudes de su empresa), solicitante (solo las suyas) y plataforma (crea y suspende empresas, pero no puede leer sus solicitudes).
+- **Cuatro permisos.** Administración, atención (ve todas las solicitudes de su empresa), solicitante (solo las suyas) y plataforma (crea y suspende empresas, sin acceso a sus solicitudes).
 - **Plazos que se pausan.** Cada prioridad tiene un plazo de respuesta y otro de solución. El segundo se detiene mientras se espera a quien hizo la solicitud.
 - **Conversación y notas internas.** Las notas del equipo nunca salen de la API hacia quien solicita.
 - **Reportes.** Cumplimiento de plazos, tiempos, carga por persona y tendencia semanal, con exportación a CSV.
@@ -71,10 +71,10 @@ flowchart LR
 | Compromiso de la API | Su cuenta de SQL Server no puede cambiar tablas ni la política, trasladar filas entre empresas ni crear cuentas de plataforma. | [`migrate.js`](api/src/migrate.js) |
 | Deducir quiénes son los otros clientes | Numeración propia por empresa y correos únicos solo dentro de cada una. | [`001_tablas.sql`](api/migrations/001_tablas.sql) |
 | Robo de sesión | Token opaco en cookie `HttpOnly`, `Secure` y `SameSite=Strict`. En la base queda solo su SHA-256. Suspender una empresa o quitar un acceso lo corta al instante. | [`sessions.js`](api/src/lib/sessions.js) |
-| Fuerza bruta y enumeración de cuentas | Argon2id, bloqueo temporal, límite por IP y la misma respuesta si falla la empresa, el correo o la contraseña. | [`auth.js`](api/src/modules/auth.js) |
+| Fuerza bruta y enumeración de cuentas | Argon2id, cupo de intentos por cuenta y dirección, que se descuenta antes de verificar, y la misma respuesta si falla la empresa, el correo o la contraseña. | [`login-guard.js`](api/src/lib/login-guard.js) |
 | CSRF y XSS | Comprobación de `Origin` en cada escritura y una CSP sin scripts en línea. | [`security.js`](api/src/middleware/security.js) |
 | Inyección SQL | Valores siempre como parámetros; el orden y las columnas salen de listas fijas. | [`tickets.js`](api/src/modules/tickets.js) |
-| Fórmulas maliciosas en CSV | Se neutralizan los valores que una planilla ejecutaría. | [`csv.js`](api/src/lib/csv.js) |
+| Fórmulas maliciosas en CSV | Se neutraliza todo texto que quedaría al inicio de una celda, separe la planilla por coma, punto y coma o tabulación. | [`csv.js`](api/src/lib/csv.js) |
 | Cambios simultáneos | Control de versión: la segunda persona recibe un aviso y no pisa a la primera. | [`tickets.js`](api/src/modules/tickets.js) |
 
 ### Comprobar la auditoría
@@ -87,8 +87,10 @@ npm run --silent db:ledger -- verify resumen.json     # recalcula la cadena y la
 ### Límites conocidos
 
 - La política protege de errores en el código de la API. Quien lograra ejecutar SQL propio con su cuenta podría declarar otra empresa: contra eso están los parámetros y los permisos mínimos.
-- La tabla de sesiones no lleva empresa, porque se consulta antes de saber cuál es. Solo guarda hashes, vencimientos y el identificador de la cuenta.
-- El límite de intentos se cuenta en la memoria del proceso. Con varias instancias hay que llevarlo a un almacén compartido, como Redis.
+- Las tablas de sesiones y de intentos de ingreso no llevan empresa, porque se consultan antes de saber cuál es. Quien ejecutara SQL propio con la cuenta de la API podría abrir una sesión a nombre de cualquiera, incluida la plataforma.
+- Quien crea una empresa recibe la contraseña temporal de su primera cuenta y podría usarla antes que su dueño. Se notaría: tendría que cambiarla, y la persona ya no podría ingresar con la que le entregaron. Evitarlo exige enviar la activación por un canal aparte, como el correo.
+- Alguien con muchas direcciones puede agotar el cupo de una cuenta por 15 minutos. En ese lapso la persona solo ingresa desde una dirección que haya usado en los últimos 30 días.
+- El límite general de solicitudes por IP se cuenta en la memoria del proceso. Con varias instancias hay que llevarlo a un almacén compartido, como Redis.
 - Los plazos corren en horas continuas, no en horario laboral. No incluye archivos adjuntos, avisos por correo ni segundo factor.
 
 ## Pruebas

@@ -47,6 +47,51 @@ describe('ingreso', () => {
     expect(res.body.error.message).toBe('Empresa, correo o contraseña incorrectos');
   });
 
+  it('enviar los intentos a la vez no da más intentos', async () => {
+    const user = await t.addUser(company, 'agent');
+    await Promise.all(Array.from({ length: 40 }, () => tryLogin(user, NEW_PASSWORD).expect(401)));
+    const { attempts } = await t.root.forIdentity().one(
+      "SELECT attempts FROM login_attempts WHERE user_id = @id AND address = '*'", { id: user.id },
+    );
+    expect(attempts).toBe(5);
+    await tryLogin(user).expect(401);
+  });
+
+  it('los fallos desde otra dirección no dejan fuera a la persona', async () => {
+    const proxied = await startApp({ TRUST_PROXY: '1' });
+    try {
+      const user = await proxied.addUser(await proxied.addCompany(), 'agent');
+      const from = (ip, password) => proxied.client().post('/api/auth/login').set('X-Forwarded-For', ip)
+        .send({ company: user.company, email: user.email, password });
+      await from('203.0.113.1', PASSWORD).expect(200);
+      for (let i = 0; i < 6; i++) await from('198.51.100.7', NEW_PASSWORD).expect(401);
+      await from('198.51.100.7', PASSWORD).expect(401);
+      await from('203.0.113.1', PASSWORD).expect(200);
+
+      // Con el tope de la cuenta agotado solo entra desde una dirección conocida.
+      await proxied.root.forIdentity().run("UPDATE login_attempts SET attempts = 50 WHERE address = '*'");
+      await from('192.0.2.50', PASSWORD).expect(401);
+      await from('203.0.113.1', PASSWORD).expect(200);
+    } finally {
+      await proxied.stop();
+    }
+  });
+
+  it('un ingreso en curso no sobrevive al reinicio de la contraseña', async () => {
+    const admin = await t.loginAs(company, 'admin');
+    for (let round = 0; round < 4; round++) {
+      const user = await t.addUser(company, 'agent');
+      const logins = Array.from({ length: 4 }, async (_, i) => {
+        await new Promise((resolve) => { setTimeout(resolve, i * 8); });
+        await tryLogin(user);
+      });
+      await admin.post(`/api/users/${user.id}/reset-password`).expect(200);
+      await Promise.all(logins);
+      const { n } = await t.root.forIdentity().one('SELECT COUNT(*) AS n FROM sessions WHERE user_id = @id', { id: user.id });
+      expect(n).toBe(0);
+    }
+  });
+
   it('suspender la empresa corta el acceso de inmediato', async () => {
     const suspended = await t.addCompany();
     const agent = await t.loginAs(suspended, 'agent');
@@ -132,6 +177,18 @@ describe('cuentas', () => {
     await admin.patch(`/api/users/${agent.user.id}`).send({ active: false }).expect(200);
     await agent.get('/api/auth/me').expect(401);
     await admin.patch(`/api/users/${admin.user.id}`).send({ role: 'agent' }).expect(409);
+  });
+
+  it('dos personas que se quitan el permiso a la vez no dejan la empresa sin administración', async () => {
+    for (let round = 0; round < 5; round++) {
+      const other = await t.addCompany();
+      const [a, b] = [await t.loginAs(other, 'admin'), await t.loginAs(other, 'admin')];
+      const demote = (who, whom) => who.patch(`/api/users/${whom.user.id}`).send({ role: 'agent' });
+      const answers = await Promise.all([demote(a, b), demote(b, a)]);
+      expect(answers.filter((r) => r.status === 200)).toHaveLength(1);
+      const { n } = await t.root.forCompany(other.id).one("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1");
+      expect(n).toBe(1);
+    }
   });
 
   it('no acepta el rol de plataforma ni campos no declarados', async () => {

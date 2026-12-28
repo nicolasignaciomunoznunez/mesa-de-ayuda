@@ -177,8 +177,11 @@ describe('búsqueda y reportes', () => {
 
   it('el CSV neutraliza fórmulas y la exportación queda registrada', async () => {
     await t.addTicket(requester, { subject: '=HYPERLINK("http://malo")' });
+    await t.addTicket(requester, { subject: 'Falla;=1+41;x' });
     const res = await admin.get('/api/reports/tickets.csv').expect(200);
     expect(res.text).toContain(`"'=HYPERLINK(""http://malo"")"`);
+    // Con punto y coma como separador, lo que sigue a cada uno también inicia una celda.
+    expect(res.text).toContain(`"Falla;'=1+41;x"`);
     const audit = await admin.get('/api/audit?action=report.exported').expect(200);
     expect(audit.body.total).toBe(1);
   });

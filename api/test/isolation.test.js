@@ -70,6 +70,12 @@ describe('en la base de datos', () => {
     ).rejects.toThrow(/block predicate/);
   });
 
+  it('el alcance de ingreso no puede modificar cuentas de una empresa', async () => {
+    await expect(
+      t.db.forIdentity().run('UPDATE users SET active = 0 WHERE company_id IS NOT NULL'),
+    ).rejects.toThrow(/block predicate/);
+  });
+
   it('las claves foráneas rechazan mezclar empresas aunque la política no actúe', async () => {
     const { id: foreign } = await t.db.forCompany(south.id).one('SELECT TOP 1 id FROM categories');
     await expect(

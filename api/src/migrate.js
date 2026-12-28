@@ -9,8 +9,8 @@ const DIRECTORY = join(import.meta.dirname, '../migrations');
 // ninguna fila puede pasar de una empresa a otra.
 const GRANTS = {
   companies: 'SELECT, INSERT, UPDATE (name, active, next_ticket_number)',
-  users: `SELECT, INSERT, UPDATE (name, role, password_hash, must_change_password, active,
-    failed_logins, locked_until)`,
+  users: 'SELECT, INSERT, UPDATE (name, role, password_hash, must_change_password, active)',
+  login_attempts: 'SELECT, INSERT, UPDATE, DELETE',
   sessions: 'SELECT, INSERT, UPDATE (last_seen_at), DELETE',
   categories: 'SELECT, INSERT, UPDATE (name, active)',
   sla_policies: 'SELECT, INSERT, UPDATE (response_minutes, resolve_minutes)',

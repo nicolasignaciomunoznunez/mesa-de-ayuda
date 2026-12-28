@@ -2,13 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { record } from '../lib/audit.js';
 import { badRequest, unauthorized } from '../lib/errors.js';
+import { lockAccount, returnAttempt, takeAttempt } from '../lib/login-guard.js';
 import { hashPassword, newPasswordSchema, verifyPassword } from '../lib/passwords.js';
 import { requireAuth } from '../middleware/auth.js';
 import { limiter } from '../middleware/security.js';
 import { validate } from '../middleware/validate.js';
 
-const MAX_FAILURES = 5;
-const LOCK_MINUTES = 15;
 /** Código con el que ingresan quienes operan la plataforma. Ninguna empresa puede usarlo. */
 export const PLATFORM_SLUG = 'plataforma';
 
@@ -42,44 +41,34 @@ export function authRouter({ db, sessions, config }) {
       `SELECT u.id, u.email, u.name, u.role, u.password_hash AS passwordHash,
               u.must_change_password AS mustChangePassword, u.company_id AS companyId,
               c.name AS companyName, c.slug AS companySlug,
-              IIF(u.active = 1 AND (u.company_id IS NULL OR c.active = 1), 1, 0) AS enabled,
-              IIF(u.locked_until > SYSUTCDATETIME(), 1, 0) AS locked
+              IIF(u.active = 1 AND (u.company_id IS NULL OR c.active = 1), 1, 0) AS enabled
          FROM users u LEFT JOIN companies c ON c.id = u.company_id
         WHERE u.email = @email AND COALESCE(c.slug, '${PLATFORM_SLUG}') = @company`,
       { email, company },
     );
-    // Se verifica siempre, también sin cuenta o bloqueada, para no revelar cuál es el caso.
+    const failed = () => unauthorized('Empresa, correo o contraseña incorrectos');
+    const identity = db.forIdentity(user?.companyId);
+    const attempt = { userId: user?.id, ip: req.ip };
+    const allowed = user ? await takeAttempt(identity, attempt) : false;
+    // Se verifica siempre, también sin cuenta o sin intentos, para no revelar cuál es el caso.
     const matches = await verifyPassword(user?.passwordHash, password);
 
-    if (!matches || !user.enabled || user.locked) {
-      if (user) await registerFailure(user, req.ip);
-      throw unauthorized('Empresa, correo o contraseña incorrectos');
+    if (!matches || !allowed || !user.enabled) {
+      if (user) await record(identity, { action: 'auth.login_failed', entity: 'user', entityId: user.id, ip: req.ip });
+      throw failed();
     }
 
-    await db.forIdentity(user.companyId).transaction(async (tx) => {
-      await tx.run('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = @id', { id: user.id });
+    await identity.transaction(async (tx) => {
+      // La contraseña o el acceso pudieron cambiar mientras se verificaba. Sin esta comprobación
+      // la sesión nacería después del cierre general y quedaría abierta.
+      const current = await lockAccount(tx, user.id);
+      if (!current.active || current.passwordHash !== user.passwordHash) throw failed();
+      await returnAttempt(tx, attempt);
       await sessions.create(tx, res, user.id);
       await record(tx, { actorId: user.id, action: 'auth.login', entity: 'user', entityId: user.id, ip: req.ip });
     });
     res.json({ user: publicUser(user) });
   });
-
-  async function registerFailure(user, ip) {
-    await db.forIdentity(user.companyId).transaction(async (tx) => {
-      // Estando bloqueada no se suma: si no, un atacante podría extender el bloqueo sin fin.
-      if (!user.locked) {
-        await tx.run(
-          `UPDATE users
-              SET failed_logins = IIF(failed_logins + 1 >= ${MAX_FAILURES}, 0, failed_logins + 1),
-                  locked_until = IIF(failed_logins + 1 >= ${MAX_FAILURES},
-                                     DATEADD(MINUTE, ${LOCK_MINUTES}, SYSUTCDATETIME()), locked_until)
-            WHERE id = @id`,
-          { id: user.id },
-        );
-      }
-      await record(tx, { action: 'auth.login_failed', entity: 'user', entityId: user.id, ip });
-    });
-  }
 
   router.get('/me', authenticated, (req, res) => res.json({ user: publicUser(req.user) }));
 
@@ -102,6 +91,9 @@ export function authRouter({ db, sessions, config }) {
 
     const newHash = await hashPassword(newPassword);
     await identity.transaction(async (tx) => {
+      // Si alguien la reinició entretanto, ese cambio manda.
+      const current = await lockAccount(tx, id);
+      if (current.passwordHash !== passwordHash) throw badRequest('La contraseña actual no es correcta');
       await tx.run('UPDATE users SET password_hash = @newHash, must_change_password = 0 WHERE id = @id', { newHash, id });
       // Cierra las demás sesiones, por si el cambio se debe a una cuenta comprometida.
       await sessions.destroyAll(tx, id);
