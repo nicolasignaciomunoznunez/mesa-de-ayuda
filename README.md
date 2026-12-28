@@ -99,7 +99,7 @@ npm run build && npm run test:e2e   # recorrido completo en Chrome
 npm run lint
 ```
 
-Las pruebas usan SQL Server real y la misma cuenta de permisos mínimos que la aplicación. Cada archivo crea su propia base y la borra al terminar. La conexión administradora se indica con `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_ADMIN_USER` y `TEST_DB_ADMIN_PASSWORD`. Con `CHROME_PATH` se puede usar otro Chromium.
+Las pruebas usan SQL Server real y la misma cuenta de permisos mínimos que la aplicación. Cada archivo crea su propia base y la borra al terminar. Usan la cuenta administradora de tu `.env`, o la que indiques con `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_ADMIN_USER` y `TEST_DB_ADMIN_PASSWORD`. Con `CHROME_PATH` se puede usar otro Chromium.
 
 ## Estructura
 

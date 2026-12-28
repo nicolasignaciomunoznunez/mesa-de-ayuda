@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import sql from 'mssql';
 import { pino } from 'pino';
 import request from 'supertest';
@@ -10,7 +11,15 @@ import { migrate } from '../src/migrate.js';
 import { createCompany } from '../src/modules/companies.js';
 
 export const ORIGIN = 'http://localhost:5173';
-export const PASSWORD = 'una-clave-de-prueba';
+// Al azar en cada ejecución: así no hay contraseñas escritas en el código, ni siquiera de prueba.
+export const PASSWORD = randomBytes(12).toString('hex');
+export const NEW_PASSWORD = randomBytes(12).toString('hex');
+
+// Con un .env completo, las pruebas usan su misma cuenta administradora.
+if (existsSync('.env')) process.loadEnvFile('.env');
+const { env } = process;
+const adminPassword = env.TEST_DB_ADMIN_PASSWORD ?? env.DB_ADMIN_PASSWORD;
+if (!adminPassword) throw new Error('Define TEST_DB_ADMIN_PASSWORD, o DB_ADMIN_PASSWORD en .env');
 
 const passwordHash = await hashPassword(PASSWORD);
 const random = () => randomBytes(4).toString('hex');
@@ -19,13 +28,13 @@ const random = () => randomBytes(4).toString('hex');
  * Levanta la app sobre una base propia, con la cuenta de permisos mínimos. Cada archivo de pruebas
  * usa la suya, así corren en paralelo sin pisarse.
  */
-export async function startApp(env = {}) {
+export async function startApp(overrides = {}) {
   const suffix = random();
   const admin = {
-    server: process.env.TEST_DB_HOST ?? '127.0.0.1',
-    port: Number(process.env.TEST_DB_PORT ?? 1433),
-    user: process.env.TEST_DB_ADMIN_USER ?? 'sa',
-    password: process.env.TEST_DB_ADMIN_PASSWORD ?? 'Solo-para-pruebas-1',
+    server: env.TEST_DB_HOST ?? env.DB_HOST ?? '127.0.0.1',
+    port: Number(env.TEST_DB_PORT ?? env.DB_PORT ?? 1433),
+    user: env.TEST_DB_ADMIN_USER ?? env.DB_ADMIN_USER ?? 'sa',
+    password: adminPassword,
     options: { encrypt: true, trustServerCertificate: true },
   };
   const config = loadConfig({
@@ -39,7 +48,7 @@ export async function startApp(env = {}) {
     LOGIN_RATE_LIMIT: '1000',
     API_RATE_LIMIT: '100000',
     LOG_LEVEL: 'silent',
-    ...env,
+    ...overrides,
   });
   await migrate({ admin, app: config.db });
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PASSWORD, startApp } from './helpers.js';
+import { NEW_PASSWORD, PASSWORD, startApp } from './helpers.js';
 
 let t, company;
 beforeAll(async () => {
@@ -29,7 +29,7 @@ describe('ingreso', () => {
     const user = await t.addUser(company, 'agent');
     const other = await t.addCompany();
     const answers = await Promise.all([
-      tryLogin(user, 'otra-clave-larga'),
+      tryLogin(user, NEW_PASSWORD),
       tryLogin({ ...user, email: 'nadie@ejemplo.cl' }),
       tryLogin({ ...user, company: other.slug }),
       tryLogin({ ...user, company: 'plataforma' }),
@@ -42,7 +42,7 @@ describe('ingreso', () => {
 
   it('bloquea tras cinco fallos y no revela el bloqueo', async () => {
     const user = await t.addUser(company, 'agent');
-    for (let i = 0; i < 5; i++) await tryLogin(user, 'otra-clave-larga').expect(401);
+    for (let i = 0; i < 5; i++) await tryLogin(user, NEW_PASSWORD).expect(401);
     const res = await tryLogin(user).expect(401);
     expect(res.body.error.message).toBe('Empresa, correo o contraseña incorrectos');
   });
@@ -61,7 +61,7 @@ describe('ingreso', () => {
   it('cambiar la contraseña cierra las demás sesiones', async () => {
     const user = await t.addUser(company, 'agent');
     const [first, second] = [await t.login(user), await t.login(user)];
-    await first.post('/api/auth/password').send({ currentPassword: PASSWORD, newPassword: 'otra-frase-bien-larga' }).expect(200);
+    await first.post('/api/auth/password').send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD }).expect(200);
     await second.get('/api/auth/me').expect(401);
     await first.get('/api/auth/me').expect(200);
   });
@@ -70,7 +70,7 @@ describe('ingreso', () => {
     const agent = await t.loginAs(company, 'agent', { mustChangePassword: true });
     const res = await agent.get('/api/tickets').expect(403);
     expect(res.body.error.code).toBe('password_change_required');
-    await agent.post('/api/auth/password').send({ currentPassword: PASSWORD, newPassword: 'otra-frase-bien-larga' }).expect(200);
+    await agent.post('/api/auth/password').send({ currentPassword: PASSWORD, newPassword: NEW_PASSWORD }).expect(200);
     await agent.get('/api/tickets').expect(200);
   });
 
@@ -103,7 +103,7 @@ describe('plataforma', () => {
     const agent = t.client();
     await agent.post('/api/auth/login').send({ company: 'nueva', email: admin.email, password: body.temporaryPassword }).expect(200);
     await agent.post('/api/auth/password')
-      .send({ currentPassword: body.temporaryPassword, newPassword: 'otra-frase-bien-larga' }).expect(200);
+      .send({ currentPassword: body.temporaryPassword, newPassword: NEW_PASSWORD }).expect(200);
     expect((await agent.get('/api/categories')).body.items.length).toBeGreaterThan(0);
     expect(Object.keys((await agent.get('/api/sla')).body.policies)).toHaveLength(4);
     await t.addTicket(agent);

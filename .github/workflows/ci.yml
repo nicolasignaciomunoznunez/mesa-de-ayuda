@@ -14,18 +14,18 @@ jobs:
     timeout-minutes: 10
     env:
       TEST_DB_ADMIN_USER: sa
-      TEST_DB_ADMIN_PASSWORD: Solo-para-ci-1
+      # Base desechable: la contraseña cambia y deja de existir con cada ejecución.
+      TEST_DB_ADMIN_PASSWORD: Ci-${{ github.run_id }}-${{ github.sha }}
     services:
       sqlserver:
         image: mcr.microsoft.com/mssql/server:2022-latest
         env:
           ACCEPT_EULA: 'Y'
           MSSQL_PID: Developer
-          # Base desechable que solo existe durante esta ejecución.
-          MSSQL_SA_PASSWORD: Solo-para-ci-1
+          MSSQL_SA_PASSWORD: Ci-${{ github.run_id }}-${{ github.sha }}
         ports: ['1433:1433']
         options: >-
-          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -U sa -P Solo-para-ci-1 -Q 'SELECT 1' -b"
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -U sa -P Ci-${{ github.run_id }}-${{ github.sha }} -Q 'SELECT 1' -b"
           --health-interval 3s --health-timeout 5s --health-retries 40
     steps:
       # Acciones fijadas por commit: una etiqueta se puede mover a otro código.

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { PASSWORD, startApp } from '../api/test/helpers.js';
+import { NEW_PASSWORD, PASSWORD, startApp } from '../api/test/helpers.js';
 
 const PORT = 4173;
 const ORIGIN = `http://localhost:${PORT}`;
@@ -49,8 +49,8 @@ it('una empresa nueva recibe, atiende y resuelve una solicitud', async () => {
   // La contraseña temporal obliga a elegir una propia.
   const admin = await login({ company: 'peumo', email: 'rosa@peumo.cl' }, temporary);
   await admin.getByLabel('Contraseña temporal').fill(temporary);
-  await admin.getByLabel('Contraseña nueva', { exact: true }).fill('una-frase-bien-larga');
-  await admin.getByLabel('Repite la contraseña nueva').fill('una-frase-bien-larga');
+  await admin.getByLabel('Contraseña nueva', { exact: true }).fill(NEW_PASSWORD);
+  await admin.getByLabel('Repite la contraseña nueva').fill(NEW_PASSWORD);
   await admin.getByRole('button', { name: 'Cambiar contraseña' }).click();
   await admin.getByText('Todavía no hay solicitudes').or(admin.getByText('Ninguna solicitud coincide')).waitFor();
 
