@@ -134,13 +134,14 @@ async function addTickets(tx, { team, people, count }) {
       if (asks && advance(policy.resolveMinutes * 0.1)) {
         say(agent, 'reply', at, pick(QUESTIONS));
         move('waiting', agent);
-        if (advance(60 + random() * 600)) {
+        if (advance(60 + random() * 4000)) {
           say(requester, 'reply', at, 'Sí, ahora te lo envío.');
           move('in_progress', requester);
         }
       }
-      const stillWaiting = ticket.status === 'waiting';
-      if (!stillWaiting && advance(policy.resolveMinutes * (0.1 + random() * 0.95))) {
+      // Algunas recientes quedan sin resolver, para que haya vencidas que atender.
+      const stalled = ticket.status === 'waiting' || (age < 240 && random() < 0.35);
+      if (!stalled && advance(policy.resolveMinutes * (0.1 + random() * 0.95))) {
         say(agent, 'reply', at, pick(SOLUTIONS));
         move('resolved', agent);
         ticket.resolvedAt = new Date(at);

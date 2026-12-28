@@ -6,14 +6,14 @@ const TRANSITIONS = {
     open: ['in_progress', 'waiting', 'resolved'],
     in_progress: ['waiting', 'resolved'],
     waiting: ['in_progress', 'resolved'],
-    resolved: ['in_progress', 'closed'],
+    resolved: ['closed', 'in_progress'],
     closed: [],
   },
   requester: {
     open: [],
     in_progress: [],
     waiting: [],
-    resolved: ['in_progress', 'closed'],
+    resolved: ['closed', 'in_progress'],
     closed: [],
   },
 };

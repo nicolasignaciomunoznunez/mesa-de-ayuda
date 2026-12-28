@@ -1,0 +1,66 @@
+# Entorno de demostración local. Para producción: HTTPS delante, COOKIE_SECURE=true y un
+# certificado de SQL Server que se pueda verificar.
+name: mesa-de-ayuda
+
+x-app: &app
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+
+x-env: &env
+  NODE_ENV: production
+  APP_ORIGIN: http://localhost:3000
+  # Sin HTTPS el navegador descartaría una cookie Secure.
+  COOKIE_SECURE: 'false'
+  DB_HOST: db
+  DB_NAME: mesa_de_ayuda
+  DB_USER: mesa_app
+  DB_PASSWORD: ${DB_PASSWORD:?define DB_PASSWORD en .env}
+  # Certificado autofirmado: la base solo es accesible desde la red interna de Compose.
+  DB_TRUST_CERTIFICATE: 'true'
+
+x-admin-env: &admin-env
+  <<: *env
+  DB_ADMIN_USER: sa
+  DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD:?define DB_ADMIN_PASSWORD en .env}
+
+services:
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: 'Y'
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${DB_ADMIN_PASSWORD:?define DB_ADMIN_PASSWORD en .env}
+    volumes: ['db:/var/opt/mssql']
+    healthcheck:
+      test: ['CMD-SHELL', '/opt/mssql-tools18/bin/sqlcmd -C -U sa -P "$$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b']
+      interval: 3s
+      retries: 40
+
+  # Únicos servicios con credenciales administradoras; terminan al cumplir su tarea.
+  migrate:
+    <<: *app
+    command: ['node', 'api/scripts/migrate.js']
+    environment: *admin-env
+    depends_on:
+      db: { condition: service_healthy }
+
+  seed:
+    <<: *app
+    command: ['node', 'api/scripts/seed.js']
+    environment: *admin-env
+    profiles: [demo]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  app:
+    <<: *app
+    environment: *env
+    ports: ['127.0.0.1:3000:3000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+volumes:
+  db:
